@@ -1,13 +1,57 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Runtime data
+pids
+*.pid
+*.seed
+*.pid.lock
+
+# Coverage
+coverage
+*.lcov
+.nyc_output
+
+# Dependencies
+node_modules/
+
+# Build output
+build
+dist
+
+# TypeScript cache
+*.tsbuildinfo
+
+# Optional npm/yarn cache
+.npm
+.eslintcache
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Yarn v2+
 .yarn/*
 !.yarn/patches
 !.yarn/plugins
 !.yarn/releases
 !.yarn/sdks
 !.yarn/versions
-
-# Swap the comments on the following lines if you wish to use zero-installs
-# In that case, don't forget to run `yarn config set enableGlobalCache false`!
-# Documentation here: https://yarnpkg.com/features/caching#zero-installs
-
-#!.yarn/cache
 .pnp.*
+
+# TSOA generated
+src/routes.ts
+
+# Drizzle migrations (generated)
+drizzle/migrations/
+
+# IDE
+.idea
+.vscode
+*.swp
+*.swo
