@@ -14,6 +14,88 @@ src/
 └── utils/         # App utilities (logger, auth helpers)
 ```
 
+## Type Safety with Zod (REQUIRED)
+
+**Always infer types from Zod schemas. Never define types manually.**
+
+### Database Models
+
+Use `drizzle-zod` to generate Zod schemas from Drizzle tables, then infer types:
+
+```ts
+// src/db/schema/users.ts
+import { pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { createInsertSchema, createSelectSchema } from 'drizzle-zod'
+import type { z } from 'zod'
+
+// 1. Define Drizzle table
+export const users = pgTable('users', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  email: text('email').notNull().unique(),
+  name: text('name').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+})
+
+// 2. Generate Zod schemas
+export const userSelectSchema = createSelectSchema(users)
+export const userInsertSchema = createInsertSchema(users)
+
+// 3. Infer types from Zod (NOT manual interfaces)
+export type User = z.infer<typeof userSelectSchema>
+export type NewUser = z.infer<typeof userInsertSchema>
+```
+
+### Request/Response Types
+
+Use the inferred types in controllers and services:
+
+```ts
+// CORRECT - Types inferred from Zod
+import type { User, NewUser } from '../db/schema/users'
+
+@Post('/')
+public async createUser(@Body() data: NewUser): AppAsyncResponse<User> { ... }
+
+// WRONG - Manual type definitions
+interface User {  // DON'T DO THIS
+  id: string
+  email: string
+}
+```
+
+### Custom Validation Schemas
+
+For request bodies that don't map to database tables:
+
+```ts
+// src/models/requests.ts
+import { z } from 'zod'
+
+export const loginRequestSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(8),
+})
+
+export type LoginRequest = z.infer<typeof loginRequestSchema>
+```
+
+### Validation in Controllers
+
+Validate request bodies using Zod schemas:
+
+```ts
+@Post('/login')
+public async login(@Body() body: LoginRequest): AppAsyncResponse<AuthToken> {
+  return this.execute(async () => {
+    const parsed = loginRequestSchema.safeParse(body)
+    if (!parsed.success) {
+      return Result.err(Errors.validation(parsed.error.message))
+    }
+    return authService.login(parsed.data)
+  })
+}
+```
+
 ## Framework Library (`src/lib`)
 
 All framework utilities are exported from `src/lib`. Use a single import:
@@ -180,6 +262,8 @@ async listUsers(): AppAsyncPaginatedResponse<User[]>
 - Use `asyncExecute` - it's deprecated, use `execute` with Result
 - Create custom response formats - use `createSuccessResponse`/`createErrorResponse`
 - Import from individual lib files - use `from '../lib'`
+- Define types manually - always infer from Zod schemas using `z.infer<typeof schema>`
+- Skip validation - use `schema.safeParse()` for request body validation
 
 ## File Naming
 
@@ -191,11 +275,31 @@ async listUsers(): AppAsyncPaginatedResponse<User[]>
 ## Example: Full CRUD
 
 ```ts
+// src/db/schema/users.ts
+import { pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { createInsertSchema, createSelectSchema } from 'drizzle-zod'
+import type { z } from 'zod'
+
+export const users = pgTable('users', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  email: text('email').notNull().unique(),
+  name: text('name').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+})
+
+// Zod schemas for validation
+export const userSelectSchema = createSelectSchema(users)
+export const userInsertSchema = createInsertSchema(users)
+
+// Types inferred from Zod
+export type User = z.infer<typeof userSelectSchema>
+export type NewUser = z.infer<typeof userInsertSchema>
+
 // src/services/users.ts
 import { eq } from 'drizzle-orm'
 import { type AsyncResult, Errors, Result } from '../lib'
 import { db } from '../db/client'
-import { users } from '../db/schema'
+import { users, userInsertSchema, type User, type NewUser } from '../db/schema'
 
 export const userService = {
   async findById(id: string): AsyncResult<User> {
@@ -205,7 +309,12 @@ export const userService = {
   },
 
   async create(data: NewUser): AsyncResult<User> {
-    const [user] = await db.insert(users).values(data).returning()
+    // Validate input with Zod
+    const parsed = userInsertSchema.safeParse(data)
+    if (!parsed.success) {
+      return Result.err(Errors.validation(parsed.error.message))
+    }
+    const [user] = await db.insert(users).values(parsed.data).returning()
     return Result.ok(user)
   },
 }
@@ -214,6 +323,7 @@ export const userService = {
 import { Body, Get, Path, Post, Route, Tags } from 'tsoa'
 import { AppController, type AppAsyncResponse } from '../lib'
 import { userService } from '../services/users'
+import type { User, NewUser } from '../db/schema'
 
 @Route('users')
 @Tags('Users')
